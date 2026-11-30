@@ -1,0 +1,52 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Organiser Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header>
+        <h1>😂 Comedy Nights</h1>
+        <nav>
+            <a href="index.html">Home</a>
+            <a href="events.html">Events</a>
+            <a href="my-bookings.html">My Bookings</a>
+        </nav>
+    </header>
+
+    <main>
+        <h2>Create a Comedy Event</h2>
+
+        <form id="eventForm">
+            <input type="text" id="title"
+                placeholder="Event Title" required>
+            <br><br>
+
+            <textarea id="description"
+                placeholder="Event Description"></textarea>
+            <br><br>
+
+            <input type="datetime-local" id="event_date" required>
+            <br><br>
+
+            <input type="text" id="venue"
+                placeholder="Venue" required>
+            <br><br>
+
+            <input type="number" id="capacity"
+                placeholder="Total Seats" min="1" required>
+            <br><br>
+
+            <button class="btn" type="submit">Create Event</button>
+        </form>
+
+        <p id="message"></p>
+    </main>
+
+    <script src="organiser.js"></script>
+</body>
+</html>
