@@ -3,14 +3,17 @@ async function loadEvents() {
     const eventsList = document.getElementById("eventsList");
 
     try {
-        const response = await fetch("/api/events");
+        const response = await fetch("/api/events", {
+            credentials: "include"
+        });
+
         const data = await response.json();
 
-        const events = Array.isArray(data) ? data : data.events;
-
         if (!response.ok) {
-            throw new Error("Unable to load events");
+            throw new Error(data.message || "Unable to load events");
         }
+
+        const events = Array.isArray(data) ? data : data.events;
 
         if (!events || events.length === 0) {
             eventsList.textContent = "No events available right now.";
@@ -32,133 +35,27 @@ async function loadEvents() {
             title.textContent = event.title;
 
             const description = document.createElement("p");
-            description.textContent = event.description || "Join us for a fun comedy show!";
+            description.textContent =
+                event.description || "Join us for a fun comedy show!";
 
             const venue = document.createElement("p");
             venue.textContent = "Venue: " + event.venue;
 
             const date = document.createElement("p");
-            date.textContent = "Date: " + new Date(event.event_date).toLocaleString();
+            date.textContent =
+                "Date: " + new Date(event.event_date).toLocaleString();
 
             const seats = document.createElement("p");
-            seats.textContent = "Available Seats: " + event.available_seats;
+            seats.textContent =
+                "Available Seats: " + event.available_seats;
 
+            const selectButton = document.createElement("button");
+            selectButton.textContent = "Select Seats";
+            selectButton.className = "btn";
 
-            const quantityInput = document.createElement("input");
-            quantityInput.type = "number";
-            quantityInput.min = "1";
-            quantityInput.max = event.available_seats;
-            quantityInput.value = "1";
-            quantityInput.placeholder = "Number of seats";
-
-            const holdButton = document.createElement("button");
-            holdButton.textContent = "Hold Seats";
-            holdButton.className = "btn";
-
-            const holdMessage = document.createElement("p");
-
-            holdButton.addEventListener("click", async () => {
-                const quantity = Number(quantityInput.value);
-
-                if (!Number.isInteger(quantity) || quantity < 1 ||
-                    quantity > Number(event.available_seats)) {
-                    holdMessage.textContent = "Enter a valid number of seats.";
-                    return;
-                }
-
-                holdButton.disabled = true;
-
-                try {
-                    const response = await fetch("/api/holds/create", {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json"
-                        },
-                        credentials: "include",
-                        body: JSON.stringify({
-                            event_id: event.id,
-                            quantity: quantity
-                        })
-                    });
-
-                    const data = await response.json();
-
-                    if (!response.ok) {
-                        throw new Error(data.message || "Could not hold seats");
-                    }
-
-                    const hold = data.hold || data;
-                    const expiryTime = new Date(hold.expires_at).getTime();
-
-                    holdMessage.textContent = "Seats held successfully!";
-
-                    const timer = document.createElement("p");
-
-                    const confirmButton = document.createElement("button");
-                    confirmButton.textContent = "Confirm Booking";
-                    confirmButton.className = "btn";
-
-                    confirmButton.addEventListener("click", async () => {
-                        confirmButton.disabled = true;
-
-                        try {
-                            const response = await fetch("/api/bookings/confirm", {
-                                method: "POST",
-                                headers: {
-                                    "Content-Type": "application/json"
-                                },
-                                credentials: "include",
-                                body: JSON.stringify({
-                                    hold_id: hold.id,
-                                    idempotency_key: crypto.randomUUID()
-                                })
-                            });
-
-                            const result = await response.json();
-
-                            if (!response.ok) {
-                                throw new Error(result.message || "Booking failed");
-                            }
-
-                            clearInterval(countdown);
-
-                            holdMessage.textContent = "Booking confirmed successfully!";
-                            timer.textContent = "Your seats are booked!";
-                            confirmButton.textContent = "Booking Confirmed";
-
-                            loadEvents();
-
-                        } catch (error) {
-                            holdMessage.textContent = error.message;
-                            confirmButton.disabled = false;
-                        }
-                    });
-
-                    card.appendChild(confirmButton);
-
-                    holdMessage.appendChild(timer);
-
-                    const countdown = setInterval(() => {
-                        const remaining = Math.max(0, Math.ceil((expiryTime - Date.now()) / 1000));
-
-                        timer.textContent = "Time remaining: " +
-                            Math.floor(remaining / 60) + ":" +
-                            String(remaining % 60).padStart(2, "0");
-
-                        if (remaining <= 0) {
-                            clearInterval(countdown);
-                            timer.textContent = "Hold expired!";
-                            holdButton.disabled = false;
-                            loadEvents();
-                        }
-                    }, 1000);
-
-                    holdButton.disabled = true;
-
-                } catch (error) {
-                    holdMessage.textContent = error.message;
-                    holdButton.disabled = false;
-                }
+            selectButton.addEventListener("click", () => {
+                window.location.href =
+                    `seats.html?eventId=${encodeURIComponent(event.id)}`;
             });
 
             card.append(
@@ -167,16 +64,15 @@ async function loadEvents() {
                 venue,
                 date,
                 seats,
-                quantityInput,
-                holdButton,
-                holdMessage
+                selectButton
             );
 
             eventsList.appendChild(card);
         });
 
     } catch (error) {
-        eventsList.textContent = "Error loading events. Please try again.";
+        eventsList.textContent =
+            "Error loading events. Please try again.";
         console.error(error);
     }
 }

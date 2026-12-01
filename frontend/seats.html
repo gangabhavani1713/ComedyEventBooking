@@ -1,0 +1,139 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Select Your Seats - Comedy Nights</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .seat-page {
+            max-width: 850px;
+            margin: 30px auto;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .screen {
+            background: #ddd;
+            color: #333;
+            padding: 12px;
+            margin: 30px auto 40px;
+            max-width: 500px;
+            border-radius: 50% 50% 8px 8px;
+            box-shadow: 0 5px 15px #aaa;
+            letter-spacing: 4px;
+        }
+
+        .seat-legend {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 18px;
+            margin: 20px 0;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+        }
+
+        .seat {
+            width: 42px;
+            height: 38px;
+            border: none;
+            border-radius: 8px 8px 4px 4px;
+            color: white;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .available { background: #22a06b; }
+        .selected { background: #2878d0; }
+        .booked { background: #d94a4a; cursor: not-allowed; }
+        .held { background: #d69a32; cursor: not-allowed; }
+
+        .seat:disabled {
+            opacity: 1;
+        }
+
+        .seat-row {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 8px;
+            margin: 10px 0;
+        }
+
+        .row-label {
+            width: 22px;
+            font-weight: bold;
+        }
+
+        .seat-summary {
+            margin-top: 30px;
+            padding: 18px;
+            background: #f2f2f2;
+            border-radius: 10px;
+        }
+
+        #continueButton {
+            margin-top: 15px;
+            padding: 12px 25px;
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <h1>Comedy Nights</h1>
+        <nav>
+            <a href="index.html">Home</a>
+            <a href="events.html">Events</a>
+            <a href="my-bookings.html">My Bookings</a>
+        </nav>
+    </header>
+
+    <main class="seat-page">
+        <h2>Select Your Seats</h2>
+        <p>Choose your favourite seats for Comedy Night 2026.</p>
+
+        <div class="screen">STAGE / SCREEN</div>
+
+        <div class="seat-legend">
+            <div class="legend-item">
+                <button class="seat available" disabled></button>
+                Available
+            </div>
+            <div class="legend-item">
+                <button class="seat selected" disabled></button>
+                Selected
+            </div>
+            <div class="legend-item">
+                <button class="seat booked" disabled></button>
+                Booked
+            </div>
+            <div class="legend-item">
+                <button class="seat held" disabled></button>
+                Temporarily held
+            </div>
+        </div>
+
+        <div id="seatMap">Loading seats...</div>
+
+        <div class="seat-summary">
+            <h3>Your Selection</h3>
+            <p id="selectedSeats">No seats selected</p>
+            <p id="seatCount">Total seats: 0</p>
+            <button id="continueButton" class="btn" disabled>
+                Continue
+            </button>
+        </div>
+
+        <p id="message"></p>
+    </main>
+
+    <script src="seats.js"></script>
+</body>
+</html>

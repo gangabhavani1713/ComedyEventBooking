@@ -9,6 +9,7 @@ const authRoutes = require("./routes/auth");
 const eventRoutes = require("./routes/events");
 const holdRoutes = require("./routes/holds");
 const bookingRoutes = require("./routes/bookings");
+const seatRoutes = require("./routes/seats");
 const startExpiryWorker = require("./services/expiryWorker");
 const app = express();
 
@@ -35,6 +36,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/events", eventRoutes);
 app.use("/api/holds", holdRoutes);
 app.use("/api/bookings", bookingRoutes);
+app.use("/api/seats", seatRoutes);
 // Home page
 app.get("/", (req, res) => {
     res.send("Comedy Event Booking System is Running!");
