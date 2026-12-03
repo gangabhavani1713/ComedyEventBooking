@@ -4,128 +4,278 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Book Your Seats - Comedy Nights</title>
-    <link rel="stylesheet" href="style.css">
+    <title>Select Your Seats</title>
 
     <style>
-        .seat-page {
-            max-width: 650px;
-            margin: 40px auto;
-            padding: 25px;
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 25px 15px;
+            font-family: Arial, sans-serif;
+            background: #111827;
+            color: white;
             text-align: center;
-            background: white;
-            border-radius: 12px;
         }
 
-        .booking-card {
-            margin-top: 25px;
+        .container {
+            max-width: 850px;
+            margin: auto;
+            background: #1f2937;
             padding: 25px;
-            background: #f4f4f4;
-            border-radius: 12px;
+            border-radius: 14px;
         }
 
-        .booking-card label {
-            display: block;
-            margin-bottom: 10px;
-            font-weight: bold;
+        h1 {
+            margin-top: 0;
         }
 
-        #quantity {
-            width: 100px;
+        .screen {
+            margin: 30px auto 35px;
+            max-width: 500px;
             padding: 12px;
-            font-size: 18px;
-            border: 1px solid #ccc;
-            border-radius: 6px;
-        }
-
-        .availability {
-            margin: 20px 0;
-            font-size: 18px;
+            color: #111827;
+            background: #d1d5db;
+            border-radius: 50% 50% 8px 8px;
             font-weight: bold;
+            letter-spacing: 4px;
         }
 
-        .booking-actions {
+        .legend {
             display: flex;
             justify-content: center;
             flex-wrap: wrap;
-            gap: 12px;
-            margin-top: 20px;
+            gap: 18px;
+            margin: 20px 0;
         }
 
-        .booking-actions button {
-            padding: 12px 20px;
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 13px;
+        }
+
+        .color-box {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+        }
+
+        .available-color { background: #22c55e; }
+        .selected-color { background: #3b82f6; }
+        .booked-color { background: #ef4444; }
+        .held-color { background: #f59e0b; }
+
+        #seatMap {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            align-items: center;
+            overflow-x: auto;
+            padding: 10px 0;
+        }
+
+        .seat-row {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+        }
+
+        .row-label {
+            width: 20px;
+            font-weight: bold;
+        }
+
+        .seat {
+            width: 42px;
+            height: 38px;
+            border: none;
+            border-radius: 7px 7px 3px 3px;
+            color: #111827;
+            font-weight: bold;
             cursor: pointer;
         }
 
-        #holdTimer {
-            margin-top: 20px;
-            font-size: 20px;
+        .seat.available {
+            background: #22c55e;
+        }
+
+        .seat.selected {
+            background: #3b82f6;
+            color: white;
+        }
+
+        .seat.booked {
+            background: #ef4444;
+            cursor: not-allowed;
+        }
+
+        .seat.held {
+            background: #f59e0b;
+            cursor: not-allowed;
+        }
+
+        .seat:disabled {
+            opacity: 0.9;
+        }
+
+        .seat:focus-visible {
+            outline: 3px solid white;
+            outline-offset: 2px;
+        }
+
+        .summary {
+            margin: 25px 0;
+            padding: 15px;
+            background: #374151;
+            border-radius: 8px;
+        }
+
+        button.action {
+            padding: 12px 22px;
+            margin: 7px;
+            border: none;
+            border-radius: 7px;
+            font-size: 15px;
             font-weight: bold;
+            cursor: pointer;
+        }
+
+        #holdButton {
+            background: #22c55e;
+            color: #111827;
+        }
+
+        #confirmButton {
+            background: #3b82f6;
+            color: white;
+        }
+
+        #cancelButton {
+            background: #ef4444;
+            color: white;
+        }
+
+        button.action:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
         }
 
         #message {
-            margin-top: 20px;
+            margin: 18px 0;
             font-weight: bold;
+        }
+
+        #holdTimer {
+            color: #fbbf24;
+            font-weight: bold;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        @media (max-width: 520px) {
+            .seat {
+                width: 29px;
+                height: 32px;
+                font-size: 10px;
+            }
+
+            .seat-row {
+                gap: 4px;
+            }
+
+            #seatMap {
+                align-items: flex-start;
+                width: 100%;
+            }
+
+            .container {
+                padding: 15px 8px;
+            }
         }
     </style>
 </head>
 
 <body>
-    <header>
-        <h1>Comedy Nights</h1>
-        <nav>
-            <a href="index.html">Home</a>
-            <a href="events.html">Events</a>
-            <a href="my-bookings.html">My Bookings</a>
-        </nav>
-    </header>
 
-    <main class="seat-page">
-        <h2>Book Your Seats</h2>
+<div class="container">
 
-        <p>Select the number of seats you want to reserve.</p>
+    <h1>🎭 Select Your Seats</h1>
 
-        <div class="booking-card">
+    <p>Choose your favourite seats for Comedy Night!</p>
 
-            <div class="availability">
-                Available seats:
-                <span id="availableSeats">Loading...</span>
-            </div>
-
-            <label for="quantity">Number of seats</label>
-
-            <input
-                type="number"
-                id="quantity"
-                min="1"
-                max="10"
-                value="1"
-            >
-
-            <div class="booking-actions">
-                <button id="holdButton" class="btn">
-                    Hold Seats
-                </button>
-            </div>
-
-            <div id="holdTimer"></div>
-
-            <div class="booking-actions">
-                <button id="confirmButton" class="btn" disabled>
-                    Confirm Booking
-                </button>
-
-                <button id="cancelButton" class="btn" disabled>
-                    Cancel Hold
-                </button>
-            </div>
-
+    <div class="legend">
+        <div class="legend-item">
+            <span class="color-box available-color"></span>
+            Available
         </div>
 
-        <p id="message"></p>
+        <div class="legend-item">
+            <span class="color-box selected-color"></span>
+            Selected
+        </div>
 
-    </main>
+        <div class="legend-item">
+            <span class="color-box booked-color"></span>
+            Booked
+        </div>
 
-    <script src="seats.js"></script>
+        <div class="legend-item">
+            <span class="color-box held-color"></span>
+            Temporarily Held
+        </div>
+    </div>
+
+    <div class="screen">SCREEN</div>
+
+    <div id="seatMap">
+        Loading seats...
+    </div>
+
+    <div class="summary">
+        <p>Selected seats:</p>
+        <h3 id="selectedSeats">None</h3>
+        <p id="selectedCount">0 seats selected</p>
+        <p id="availableSeats">Loading availability...</p>
+    </div>
+
+    <button
+        id="holdButton"
+        class="action"
+        disabled>
+        Hold Selected Seats
+    </button>
+
+    <button
+        id="confirmButton"
+        class="action hidden">
+        Confirm Booking
+    </button>
+
+    <button
+        id="cancelButton"
+        class="action hidden">
+        Cancel Hold
+    </button>
+
+    <p id="holdTimer"></p>
+
+    <p id="message"></p>
+
+    <button
+        class="action"
+        onclick="window.location.href='events.html'">
+        Back to Events
+    </button>
+
+</div>
+
+<script src="seats.js"></script>
+
 </body>
 </html>

@@ -1,98 +1,192 @@
 
+const eventId = new URLSearchParams(window.location.search).get("eventId");
+
+const seatMap = document.getElementById("seatMap");
+const selectedSeatsText = document.getElementById("selectedSeats");
+const selectedCount = document.getElementById("selectedCount");
 const availableSeatsText = document.getElementById("availableSeats");
-const quantityInput = document.getElementById("quantity");
 const holdButton = document.getElementById("holdButton");
 const confirmButton = document.getElementById("confirmButton");
 const cancelButton = document.getElementById("cancelButton");
 const holdTimer = document.getElementById("holdTimer");
 const message = document.getElementById("message");
 
-const params = new URLSearchParams(window.location.search);
-const eventId = params.get("eventId") || "1";
-
+let seats = [];
+let selectedSeats = new Set();
 let activeHold = null;
 let idempotencyKey = null;
-let countdownInterval = null;
+let timerInterval = null;
 let refreshInterval = null;
-let requestInProgress = false;
-let bookingCompleted = false;
 
+if (!eventId || !/^\d+$/.test(eventId)) {
+    message.textContent = "Invalid event. Please return to Events.";
+    holdButton.disabled = true;
+} else {
+    loadSeats();
+    refreshInterval = setInterval(loadSeats, 5000);
+}
 
-// Load current event availability.
+function showMessage(text, isError = false) {
+    message.textContent = text;
+    message.style.color = isError ? "#fca5a5" : "#86efac";
+}
+
+function updateSelectionDisplay() {
+    const labels = Array.from(selectedSeats).sort();
+
+    selectedSeatsText.textContent = labels.length
+        ? labels.join(", ")
+        : "None";
+
+    selectedCount.textContent =
+        `${labels.length} seat${labels.length === 1 ? "" : "s"} selected`;
+
+    holdButton.disabled =
+        labels.length === 0 ||
+        labels.length > 10 ||
+        activeHold !== null;
+}
+
+function renderSeats() {
+    seatMap.innerHTML = "";
+
+    const seatLookup = new Map(
+        seats.map(seat => [seat.seat_label, seat])
+    );
+
+    let availableCount = 0;
+
+    for (let rowCode = 65; rowCode <= 74; rowCode++) {
+        const rowLetter = String.fromCharCode(rowCode);
+        const row = document.createElement("div");
+        row.className = "seat-row";
+
+        const rowLabel = document.createElement("span");
+        rowLabel.className = "row-label";
+        rowLabel.textContent = rowLetter;
+        row.appendChild(rowLabel);
+
+        for (let number = 1; number <= 10; number++) {
+            const label = `${rowLetter}${number}`;
+            const seat = seatLookup.get(label);
+
+            const button = document.createElement("button");
+            button.className = "seat";
+            button.textContent = number;
+            button.type = "button";
+            button.setAttribute("aria-label", `Seat ${label}`);
+
+            if (!seat) {
+                button.classList.add("booked");
+                button.disabled = true;
+                button.title = "Seat unavailable";
+            } else if (seat.status === "booked") {
+                button.classList.add("booked");
+                button.disabled = true;
+                button.title = "Already booked";
+            } else if (seat.status === "held") {
+                button.classList.add("held");
+                button.disabled = true;
+                button.title = "Temporarily held";
+            } else {
+                availableCount++;
+                button.classList.add("available");
+
+                if (selectedSeats.has(label)) {
+                    button.classList.remove("available");
+                    button.classList.add("selected");
+                }
+
+                button.disabled = activeHold !== null;
+
+                button.addEventListener("click", () => {
+                    if (activeHold) return;
+
+                    if (selectedSeats.has(label)) {
+                        selectedSeats.delete(label);
+                    } else {
+                        if (selectedSeats.size >= 10) {
+                            showMessage(
+                                "You can select a maximum of 10 seats.",
+                                true
+                            );
+                            return;
+                        }
+
+                        selectedSeats.add(label);
+                    }
+
+                    renderSeats();
+                    updateSelectionDisplay();
+                    showMessage("");
+                });
+            }
+
+            row.appendChild(button);
+        }
+
+        seatMap.appendChild(row);
+    }
+
+    availableSeatsText.textContent =
+        `${availableCount} seats available in the seat map`;
+
+    updateSelectionDisplay();
+}
+
 async function loadSeats() {
     try {
-        const response = await fetch(`/api/seats/${eventId}`, {
-            credentials: "include"
-        });
+        const response = await fetch(`/api/seats/${eventId}`);
 
         if (response.status === 401) {
-            window.location.href = "login.html";
+            showMessage("Please login first.", true);
             return;
         }
 
         if (!response.ok) {
-            throw new Error("Unable to load availability");
+            throw new Error("Unable to load seats");
         }
 
-        const result = await response.json();
+        const data = await response.json();
+        seats = data.seats || [];
 
-        availableSeatsText.textContent = result.available_seats;
+        // Remove selections that are no longer available.
+        if (!activeHold) {
+            for (const label of Array.from(selectedSeats)) {
+                const seat = seats.find(item => item.seat_label === label);
 
-        quantityInput.max = Math.min(
-            10,
-            Number(result.available_seats)
-        );
-
-        if (!activeHold && !bookingCompleted) {
-            holdButton.disabled =
-                requestInProgress ||
-                Number(result.available_seats) < 1;
-
-            quantityInput.disabled =
-                requestInProgress ||
-                Number(result.available_seats) < 1;
+                if (!seat || seat.status !== "available") {
+                    selectedSeats.delete(label);
+                }
+            }
         }
+
+        renderSeats();
 
     } catch (error) {
         console.error(error);
-        availableSeatsText.textContent = "Unavailable";
-        message.textContent = error.message;
+        showMessage("Could not load seats. Please refresh.", true);
     }
 }
 
 
-// Create a two-minute hold.
-async function createHold() {
-    if (requestInProgress || activeHold || bookingCompleted) {
-        return;
-    }
+// Create a two-minute hold for selected seats.
+holdButton.addEventListener("click", async () => {
+    if (activeHold || selectedSeats.size === 0) return;
 
-    const quantity = Number(quantityInput.value);
-
-    if (
-        !Number.isInteger(quantity) ||
-        quantity < 1 ||
-        quantity > 10
-    ) {
-        message.textContent = "Please select between 1 and 10 seats.";
-        return;
-    }
-
-    requestInProgress = true;
     holdButton.disabled = true;
-    quantityInput.disabled = true;
-    message.textContent = "Holding your seats...";
 
     try {
+        const labels = Array.from(selectedSeats).sort();
+
         const response = await fetch("/api/holds/create", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
             },
-            credentials: "include",
             body: JSON.stringify({
                 event_id: Number(eventId),
-                quantity: quantity
+                seat_labels: labels
             })
         });
 
@@ -107,87 +201,30 @@ async function createHold() {
 
         confirmButton.disabled = false;
         cancelButton.disabled = false;
-        confirmButton.textContent = "Confirm Booking";
 
-        holdButton.disabled = true;
-        quantityInput.disabled = true;
+        confirmButton.classList.remove("hidden");
+        cancelButton.classList.remove("hidden");
+        holdButton.classList.add("hidden");
 
-        message.textContent =
-            `${quantity} seats held successfully! Confirm within 2 minutes.`;
+        showMessage("Seats held successfully! Confirm before time runs out.");
 
-        startCountdown();
+        startHoldTimer(activeHold.expires_at);
 
         await loadSeats();
 
     } catch (error) {
-        message.textContent = error.message;
+        showMessage(error.message, true);
+        holdButton.disabled = false;
         await loadSeats();
-
-    } finally {
-        requestInProgress = false;
-
-        if (!activeHold && !bookingCompleted) {
-            holdButton.disabled = false;
-            quantityInput.disabled = false;
-        }
     }
-}
+});
 
 
-// Display the hold countdown.
-function startCountdown() {
-    clearInterval(countdownInterval);
+// Confirm the booking after a successful hold.
+confirmButton.addEventListener("click", async () => {
+    if (!activeHold || !idempotencyKey) return;
 
-    function updateTimer() {
-        if (!activeHold) return;
-
-        const remaining = Math.max(
-            0,
-            Math.floor(
-                (new Date(activeHold.expires_at).getTime() -
-                Date.now()) / 1000
-            )
-        );
-
-        const minutes = Math.floor(remaining / 60);
-        const seconds = remaining % 60;
-
-        holdTimer.textContent =
-            `Time remaining: ${minutes}:${String(seconds).padStart(2, "0")}`;
-
-        if (remaining <= 0) {
-            clearInterval(countdownInterval);
-
-            activeHold = null;
-            idempotencyKey = null;
-
-            confirmButton.disabled = true;
-            cancelButton.disabled = true;
-            holdButton.disabled = false;
-            quantityInput.disabled = false;
-
-            holdTimer.textContent = "Your hold has expired.";
-            message.textContent =
-                "Hold expired. Please select seats again.";
-
-            loadSeats();
-        }
-    }
-
-    updateTimer();
-    countdownInterval = setInterval(updateTimer, 1000);
-}
-
-
-// Confirm the booking.
-async function confirmBooking() {
-    if (!activeHold || requestInProgress) return;
-
-    requestInProgress = true;
     confirmButton.disabled = true;
-    cancelButton.disabled = true;
-
-    message.textContent = "Confirming your booking...";
 
     try {
         const response = await fetch("/api/bookings/confirm", {
@@ -195,7 +232,6 @@ async function confirmBooking() {
             headers: {
                 "Content-Type": "application/json"
             },
-            credentials: "include",
             body: JSON.stringify({
                 hold_id: activeHold.id,
                 idempotency_key: idempotencyKey
@@ -208,73 +244,42 @@ async function confirmBooking() {
             throw new Error(result.message || "Booking failed");
         }
 
-        clearInterval(countdownInterval);
-
-        const booking = result.booking;
+        clearInterval(timerInterval);
 
         activeHold = null;
         idempotencyKey = null;
-        bookingCompleted = true;
+        selectedSeats.clear();
 
+        confirmButton.classList.add("hidden");
+        cancelButton.classList.add("hidden");
+        holdButton.classList.remove("hidden");
         holdTimer.textContent = "";
-        confirmButton.disabled = true;
-        cancelButton.disabled = true;
-        holdButton.disabled = true;
-        quantityInput.disabled = true;
 
-        message.textContent =
-            `Booking confirmed successfully! Booking ID: ${booking.id}`;
+        showMessage(
+            "Booking confirmed! Your seats: " +
+            (result.seat_labels || []).join(", ")
+        );
 
         await loadSeats();
 
     } catch (error) {
-        message.textContent = error.message;
-
-        if (
-            error.message.toLowerCase().includes("expired") ||
-            error.message.toLowerCase().includes("no longer active")
-        ) {
-            clearInterval(countdownInterval);
-
-            activeHold = null;
-            idempotencyKey = null;
-
-            confirmButton.disabled = true;
-            cancelButton.disabled = true;
-            holdButton.disabled = false;
-            quantityInput.disabled = false;
-
-            holdTimer.textContent = "Hold expired.";
-        }
-
-    } finally {
-        requestInProgress = false;
-
-        if (activeHold) {
-            confirmButton.disabled = false;
-            cancelButton.disabled = false;
-        }
-
+        showMessage(error.message, true);
+        confirmButton.disabled = false;
         await loadSeats();
     }
-}
+});
 
 
-// Cancel the active hold.
-async function cancelHold() {
-    if (!activeHold || requestInProgress) return;
+// Cancel an active hold.
+cancelButton.addEventListener("click", async () => {
+    if (!activeHold) return;
 
-    requestInProgress = true;
     cancelButton.disabled = true;
-    confirmButton.disabled = true;
 
     try {
         const response = await fetch(
             `/api/holds/cancel/${activeHold.id}`,
-            {
-                method: "POST",
-                credentials: "include"
-            }
+            { method: "POST" }
         );
 
         const result = await response.json();
@@ -283,40 +288,74 @@ async function cancelHold() {
             throw new Error(result.message || "Could not cancel hold");
         }
 
-        clearInterval(countdownInterval);
+        clearInterval(timerInterval);
 
         activeHold = null;
         idempotencyKey = null;
+        selectedSeats.clear();
 
+        confirmButton.classList.add("hidden");
+        cancelButton.classList.add("hidden");
+        holdButton.classList.remove("hidden");
+        confirmButton.disabled = false;
+        cancelButton.disabled = false;
         holdTimer.textContent = "";
-        message.textContent = "Hold cancelled. Seats are available again.";
 
-        holdButton.disabled = false;
-        quantityInput.disabled = false;
+        showMessage("Hold cancelled. Your seats are available again.");
 
         await loadSeats();
 
     } catch (error) {
-        message.textContent = error.message;
+        showMessage(error.message, true);
+        cancelButton.disabled = false;
         await loadSeats();
+    }
+});
 
-    } finally {
-        requestInProgress = false;
 
-        if (activeHold) {
+// Show the remaining hold time.
+function startHoldTimer(expiryTime) {
+    clearInterval(timerInterval);
+
+    function updateTimer() {
+        const remaining = new Date(expiryTime).getTime() - Date.now();
+
+        if (remaining <= 0) {
+            clearInterval(timerInterval);
+
+            holdTimer.textContent = "Hold expired.";
+
+            activeHold = null;
+            idempotencyKey = null;
+            selectedSeats.clear();
+
+            confirmButton.classList.add("hidden");
+            cancelButton.classList.add("hidden");
+            holdButton.classList.remove("hidden");
             confirmButton.disabled = false;
             cancelButton.disabled = false;
+
+            showMessage(
+                "Your hold expired. Please select seats again.",
+                true
+            );
+
+            loadSeats();
+            return;
         }
+
+        const minutes = Math.floor(remaining / 60000);
+        const seconds = Math.floor((remaining % 60000) / 1000);
+
+        holdTimer.textContent =
+            `Time remaining: ${minutes}:${String(seconds).padStart(2, "0")}`;
     }
+
+    updateTimer();
+    timerInterval = setInterval(updateTimer, 1000);
 }
 
-
-// Button actions.
-holdButton.addEventListener("click", createHold);
-confirmButton.addEventListener("click", confirmBooking);
-cancelButton.addEventListener("click", cancelHold);
-
-
-// Initial availability and automatic refresh.
-loadSeats();
-refreshInterval = setInterval(loadSeats, 5000);
+window.addEventListener("beforeunload", () => {
+    clearInterval(timerInterval);
+    clearInterval(refreshInterval);
+});

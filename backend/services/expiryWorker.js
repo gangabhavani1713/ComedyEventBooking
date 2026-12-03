@@ -10,52 +10,72 @@ async function expireOldHolds() {
         transactionStarted = true;
 
         // Find events that have expired active holds.
-        const events = await client.query(
+        const eventResult = await client.query(
             `SELECT DISTINCT event_id
              FROM holds
              WHERE status = 'active'
-               AND expires_at <= NOW()`
+               AND expires_at <= NOW()
+             ORDER BY event_id`
         );
 
-        for (const row of events.rows) {
-            // Lock the event to protect its inventory.
+        for (const event of eventResult.rows) {
+            const eventId = event.event_id;
+
+            // Lock the event to prevent inventory race conditions.
             await client.query(
                 `SELECT id
                  FROM events
                  WHERE id = $1
                  FOR UPDATE`,
-                [row.event_id]
+                [eventId]
             );
 
-            // Expire active holds only once.
-            const expired = await client.query(
+            // Expire holds for this event.
+            const expiredResult = await client.query(
                 `UPDATE holds
                  SET status = 'expired'
                  WHERE event_id = $1
                    AND status = 'active'
                    AND expires_at <= NOW()
-                 RETURNING quantity`,
-                [row.event_id]
+                 RETURNING id, quantity`,
+                [eventId]
             );
 
-            const releasedSeats = expired.rows.reduce(
+            if (expiredResult.rows.length === 0) {
+                continue;
+            }
+
+            const expiredIds = expiredResult.rows.map(
+                hold => hold.id
+            );
+
+            const releasedQuantity = expiredResult.rows.reduce(
                 (total, hold) => total + Number(hold.quantity),
                 0
             );
 
-            if (releasedSeats > 0) {
-                await client.query(
-                    `UPDATE events
-                     SET held_seats = held_seats - $1
-                     WHERE id = $2
-                       AND held_seats >= $1`,
-                    [releasedSeats, row.event_id]
-                );
+            // Make the held seats available again.
+            await client.query(
+                `UPDATE event_seats
+                 SET status = 'available',
+                     hold_id = NULL,
+                     booking_id = NULL,
+                     held_until = NULL
+                 WHERE event_id = $1
+                   AND status = 'held'
+                   AND hold_id = ANY($2::bigint[])`,
+                [eventId, expiredIds]
+            );
 
-                console.log(
-                    `Released ${releasedSeats} expired seats for event ${row.event_id}`
-                );
-            }
+            // Update event inventory.
+            await client.query(
+                `UPDATE events
+                 SET held_seats = GREATEST(
+                     held_seats - $1, 0
+                 )
+                 WHERE id = $2`,
+                [releasedQuantity, eventId]
+            );
         }
 
         await client.query("COMMIT");
@@ -66,7 +86,7 @@ async function expireOldHolds() {
             await client.query("ROLLBACK");
         }
 
-        console.error("Expiry worker error:", error);
+        console.error("Hold expiry worker error:", error);
 
     } finally {
         client.release();
@@ -74,12 +94,12 @@ async function expireOldHolds() {
 }
 
 function startExpiryWorker() {
-    console.log("Automatic hold expiry worker started");
-
+    // Check for expired holds every 5 seconds.
     setInterval(() => {
         expireOldHolds();
     }, 5000);
 
+    // Also check immediately when the server starts.
     expireOldHolds();
 }
 

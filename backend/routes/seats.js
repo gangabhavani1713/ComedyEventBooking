@@ -3,7 +3,6 @@ const express = require("express");
 const router = express.Router();
 const pool = require("../db");
 
-// Get current availability for an event.
 router.get("/:eventId", async (req, res) => {
     if (!req.session.userId) {
         return res.status(401).json({
@@ -26,9 +25,8 @@ router.get("/:eventId", async (req, res) => {
         await client.query("BEGIN");
         transactionStarted = true;
 
-        // Lock the event while updating expired holds.
         const eventResult = await client.query(
-            `SELECT id, capacity, held_seats, booked_seats
+            `SELECT id
              FROM events
              WHERE id = $1
              FOR UPDATE`,
@@ -44,56 +42,61 @@ router.get("/:eventId", async (req, res) => {
             });
         }
 
-        // Expire holds whose two-minute timer has elapsed.
+        // Expire old holds and release their inventory.
         const expired = await client.query(
             `UPDATE holds
              SET status = 'expired'
              WHERE event_id = $1
                AND status = 'active'
                AND expires_at <= NOW()
-             RETURNING quantity`,
+             RETURNING id, quantity`,
             [eventId]
         );
 
-        const releasedQuantity = expired.rows.reduce(
-            (total, hold) => total + Number(hold.quantity),
-            0
-        );
+        if (expired.rows.length > 0) {
+            const expiredIds = expired.rows.map(row => row.id);
 
-        if (releasedQuantity > 0) {
+            await client.query(
+                `UPDATE event_seats
+                 SET status = 'available',
+                     hold_id = NULL,
+                     booking_id = NULL,
+                     held_until = NULL
+                 WHERE event_id = $1
+                   AND status = 'held'
+                   AND hold_id = ANY($2::bigint[])`,
+                [eventId, expiredIds]
+            );
+
+            const releasedQuantity = expired.rows.reduce(
+                (total, hold) => total + Number(hold.quantity),
+                0
+            );
+
             await client.query(
                 `UPDATE events
-                 SET held_seats = held_seats - $1
-                 WHERE id = $2
-                   AND held_seats >= $1`,
+                 SET held_seats = GREATEST(held_seats - $1, 0)
+                 WHERE id = $2`,
                 [releasedQuantity, eventId]
             );
         }
 
-        // Read the latest inventory.
-        const updatedResult = await client.query(
-            `SELECT id, capacity, held_seats, booked_seats
-             FROM events
-             WHERE id = $1`,
+        const seatsResult = await client.query(
+            `SELECT id, seat_label, status, held_until
+             FROM event_seats
+             WHERE event_id = $1
+             ORDER BY
+                 LEFT(seat_label, 1),
+                 SUBSTRING(seat_label FROM 2)::INTEGER`,
             [eventId]
         );
-
-        const event = updatedResult.rows[0];
-
-        const availableSeats =
-            Number(event.capacity) -
-            Number(event.held_seats) -
-            Number(event.booked_seats);
 
         await client.query("COMMIT");
         transactionStarted = false;
 
         return res.json({
-            event_id: event.id,
-            capacity: Number(event.capacity),
-            held_seats: Number(event.held_seats),
-            booked_seats: Number(event.booked_seats),
-            available_seats: availableSeats
+            event_id: eventId,
+            seats: seatsResult.rows
         });
 
     } catch (error) {
@@ -101,10 +104,10 @@ router.get("/:eventId", async (req, res) => {
             await client.query("ROLLBACK");
         }
 
-        console.error("Seat availability error:", error);
+        console.error("Seat loading error:", error);
 
         return res.status(500).json({
-            message: "Unable to load availability"
+            message: "Unable to load seats"
         });
 
     } finally {
@@ -113,4 +116,3 @@ router.get("/:eventId", async (req, res) => {
 });
 
 module.exports = router;
-
