@@ -19,7 +19,8 @@ async function loadMyBookings() {
         bookingsList.innerHTML = "";
 
         if (bookings.length === 0 && holds.length === 0) {
-            bookingsList.textContent = "You have no bookings or active holds yet.";
+            bookingsList.textContent =
+                "You have no bookings or active holds yet.";
             return;
         }
 
@@ -34,29 +35,44 @@ async function loadMyBookings() {
             return card;
         }
 
-        // Display confirmed and cancelled bookings
+        // Display bookings.
         bookings.forEach(booking => {
             const card = createCard();
 
             const title = document.createElement("h3");
             title.textContent = booking.title || "Comedy Event";
 
-            const seats = document.createElement("p");
-            seats.textContent =
-                "Selected Seats: " +
-                (booking.seat_labels?.join(", ") || "Seat details unavailable");
-
             const quantity = document.createElement("p");
-            quantity.textContent = "Total Seats: " + booking.quantity;
+            quantity.textContent =
+                "Total Seats: " + booking.quantity;
+
+            const venue = document.createElement("p");
+            venue.textContent =
+                "Venue: " + (booking.venue || "Not available");
+
+            const eventDate = document.createElement("p");
+            eventDate.textContent =
+                "Event Date: " +
+                (booking.event_date
+                    ? new Date(booking.event_date).toLocaleString()
+                    : "Not available");
 
             const status = document.createElement("p");
             status.textContent = "Status: " + booking.status;
 
             const date = document.createElement("p");
-            date.textContent = "Booking Date: " +
+            date.textContent =
+                "Booking Date: " +
                 new Date(booking.created_at).toLocaleString();
 
-            card.append(title, seats, quantity, status, date);
+            card.append(
+                title,
+                quantity,
+                venue,
+                eventDate,
+                status,
+                date
+            );
 
             if (booking.status === "confirmed") {
                 const cancelButton = document.createElement("button");
@@ -82,11 +98,13 @@ async function loadMyBookings() {
                         const result = await cancelResponse.json();
 
                         if (!cancelResponse.ok) {
-                            throw new Error(result.message || "Cancellation failed");
+                            throw new Error(
+                                result.message || "Cancellation failed"
+                            );
                         }
 
                         alert("Booking cancelled successfully!");
-                        loadMyBookings();
+                        await loadMyBookings();
 
                     } catch (error) {
                         alert(error.message);
@@ -100,26 +118,25 @@ async function loadMyBookings() {
             bookingsList.appendChild(card);
         });
 
-        // Display active seat holds
+        // Display holds.
         holds.forEach(hold => {
             const card = createCard();
 
             const title = document.createElement("h3");
             title.textContent = hold.title || "Comedy Event";
 
-            const seats = document.createElement("p");
-            seats.textContent =
-                "Held Seats: " +
-                (hold.seat_labels?.join(", ") || "Seat details unavailable");
-
             const quantity = document.createElement("p");
-            quantity.textContent = "Total Seats: " + hold.quantity;
+            quantity.textContent =
+                "Held Seats: " + hold.quantity;
+
+            const venue = document.createElement("p");
+            venue.textContent =
+                "Venue: " + (hold.venue || "Not available");
 
             const status = document.createElement("p");
-            status.textContent = "Status: Active Hold";
+            status.textContent = "Status: " + hold.status;
 
             const timer = document.createElement("p");
-
             const expiryTime = new Date(hold.expires_at).getTime();
 
             function updateTimer() {
@@ -128,7 +145,8 @@ async function loadMyBookings() {
                     Math.ceil((expiryTime - Date.now()) / 1000)
                 );
 
-                timer.textContent = "Time remaining: " +
+                timer.textContent =
+                    "Time remaining: " +
                     Math.floor(remaining / 60) + ":" +
                     String(remaining % 60).padStart(2, "0");
 
@@ -147,7 +165,7 @@ async function loadMyBookings() {
             cancelButton.className = "btn";
 
             cancelButton.addEventListener("click", async () => {
-                if (!confirm("Are you sure you want to cancel this seat hold?")) {
+                if (!confirm("Are you sure you want to cancel this hold?")) {
                     return;
                 }
 
@@ -165,12 +183,14 @@ async function loadMyBookings() {
                     const result = await cancelResponse.json();
 
                     if (!cancelResponse.ok) {
-                        throw new Error(result.message || "Hold cancellation failed");
+                        throw new Error(
+                            result.message || "Hold cancellation failed"
+                        );
                     }
 
                     clearInterval(countdown);
-                    alert("Seat hold cancelled successfully!");
-                    loadMyBookings();
+                    alert("Hold cancelled successfully!");
+                    await loadMyBookings();
 
                 } catch (error) {
                     alert(error.message);
@@ -180,8 +200,8 @@ async function loadMyBookings() {
 
             card.append(
                 title,
-                seats,
                 quantity,
+                venue,
                 status,
                 timer,
                 cancelButton

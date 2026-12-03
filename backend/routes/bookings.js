@@ -13,7 +13,8 @@ function requireLogin(req, res, next) {
     next();
 }
 
-// Confirm a hold and book its exact seats
+
+// Confirm a hold and create a booking.
 router.post("/confirm", requireLogin, async (req, res) => {
     const holdId = Number(req.body.hold_id);
     const key = req.body.idempotency_key;
@@ -37,11 +38,12 @@ router.post("/confirm", requireLogin, async (req, res) => {
         await client.query("BEGIN");
         transactionStarted = true;
 
-        // Return an existing booking if this key was already used.
+        // Return an existing booking for a repeated request.
         const existing = await client.query(
             `SELECT *
              FROM bookings
-             WHERE user_id = $1 AND idempotency_key = $2`,
+             WHERE user_id = $1
+               AND idempotency_key = $2`,
             [req.session.userId, idempotencyKey]
         );
 
@@ -55,11 +57,12 @@ router.post("/confirm", requireLogin, async (req, res) => {
             });
         }
 
-        // Find the user's hold.
+        // Find the hold belonging to this user.
         const holdInfo = await client.query(
             `SELECT event_id
              FROM holds
-             WHERE id = $1 AND user_id = $2`,
+             WHERE id = $1
+               AND user_id = $2`,
             [holdId, req.session.userId]
         );
 
@@ -74,17 +77,21 @@ router.post("/confirm", requireLogin, async (req, res) => {
 
         const eventId = holdInfo.rows[0].event_id;
 
-        // Always lock the event before locking its hold.
+        // Lock event inventory first.
         await client.query(
-            "SELECT id FROM events WHERE id = $1 FOR UPDATE",
+            `SELECT id
+             FROM events
+             WHERE id = $1
+             FOR UPDATE`,
             [eventId]
         );
 
-        // Recheck idempotency after acquiring the event lock.
+        // Check idempotency again after acquiring the lock.
         const repeated = await client.query(
             `SELECT *
              FROM bookings
-             WHERE user_id = $1 AND idempotency_key = $2`,
+             WHERE user_id = $1
+               AND idempotency_key = $2`,
             [req.session.userId, idempotencyKey]
         );
 
@@ -101,7 +108,8 @@ router.post("/confirm", requireLogin, async (req, res) => {
         const holdResult = await client.query(
             `SELECT *
              FROM holds
-             WHERE id = $1 AND user_id = $2
+             WHERE id = $1
+               AND user_id = $2
              FOR UPDATE`,
             [holdId, req.session.userId]
         );
@@ -117,9 +125,11 @@ router.post("/confirm", requireLogin, async (req, res) => {
             });
         }
 
-        // Check expiry using PostgreSQL's clock.
+        // Check hold expiry using PostgreSQL's clock.
         const expiryCheck = await client.query(
-            "SELECT expires_at > NOW() AS is_valid FROM holds WHERE id = $1",
+            `SELECT expires_at > NOW() AS is_valid
+             FROM holds
+             WHERE id = $1`,
             [holdId]
         );
 
@@ -132,19 +142,10 @@ router.post("/confirm", requireLogin, async (req, res) => {
             );
 
             await client.query(
-                `UPDATE event_seats
-                 SET status = 'available',
-                     hold_id = NULL,
-                     held_until = NULL
-                 WHERE hold_id = $1
-                   AND status = 'held'`,
-                [holdId]
-            );
-
-            await client.query(
                 `UPDATE events
-                 SET held_seats = GREATEST(held_seats - $1, 0)
-                 WHERE id = $2`,
+                 SET held_seats = held_seats - $1
+                 WHERE id = $2
+                   AND held_seats >= $1`,
                 [hold.quantity, eventId]
             );
 
@@ -156,27 +157,8 @@ router.post("/confirm", requireLogin, async (req, res) => {
             });
         }
 
-        // Verify that this hold actually owns all its individual seats.
-        const heldSeats = await client.query(
-            `SELECT id
-             FROM event_seats
-             WHERE event_id = $1
-               AND hold_id = $2
-               AND status = 'held'
-             FOR UPDATE`,
-            [eventId, holdId]
-        );
-
-        if (heldSeats.rows.length !== Number(hold.quantity)) {
-            await client.query("ROLLBACK");
-            transactionStarted = false;
-
-            return res.status(409).json({
-                message: "Seat information does not match this hold"
-            });
-        }
-
-        // Create the booking.
+        // Insert the booking. The database unique constraint
+        // protects against duplicate idempotency keys.
         const bookingResult = await client.query(
             `INSERT INTO bookings
              (user_id, event_id, hold_id, quantity, idempotency_key)
@@ -193,31 +175,20 @@ router.post("/confirm", requireLogin, async (req, res) => {
 
         const booking = bookingResult.rows[0];
 
-        // Change exact seats from held to booked.
-        const seatUpdate = await client.query(
-            `UPDATE event_seats
-             SET status = 'booked',
-                 booking_id = $1,
-                 hold_id = NULL,
-                 held_until = NULL
-             WHERE event_id = $2
-               AND hold_id = $3
-               AND status = 'held'`,
-            [booking.id, eventId, holdId]
-        );
-
-        if (seatUpdate.rowCount !== Number(hold.quantity)) {
-            throw new Error("Could not confirm all selected seats");
-        }
-
-        // Update inventory.
-        await client.query(
+        // Move inventory from held to booked.
+        const inventoryUpdate = await client.query(
             `UPDATE events
              SET held_seats = held_seats - $1,
                  booked_seats = booked_seats + $1
-             WHERE id = $2`,
+             WHERE id = $2
+               AND held_seats >= $1
+               AND booked_seats + $1 <= capacity`,
             [hold.quantity, eventId]
         );
+
+        if (inventoryUpdate.rowCount !== 1) {
+            throw new Error("Could not update event inventory");
+        }
 
         await client.query(
             `UPDATE holds
@@ -229,7 +200,7 @@ router.post("/confirm", requireLogin, async (req, res) => {
         await client.query("COMMIT");
         transactionStarted = false;
 
-        res.status(201).json({
+        return res.status(201).json({
             message: "Booking confirmed successfully",
             booking
         });
@@ -241,24 +212,30 @@ router.post("/confirm", requireLogin, async (req, res) => {
 
         console.error("Booking confirmation error:", error);
 
-        // A concurrent request may have created this booking first.
+        // If another request won the idempotency race,
+        // return the already-created booking.
         if (error.code === "23505") {
-            const existing = await pool.query(
-                `SELECT *
-                 FROM bookings
-                 WHERE user_id = $1 AND idempotency_key = $2`,
-                [req.session.userId, idempotencyKey]
-            );
+            try {
+                const existing = await pool.query(
+                    `SELECT *
+                     FROM bookings
+                     WHERE user_id = $1
+                       AND idempotency_key = $2`,
+                    [req.session.userId, idempotencyKey]
+                );
 
-            if (existing.rows.length > 0) {
-                return res.json({
-                    message: "Existing booking returned",
-                    booking: existing.rows[0]
-                });
+                if (existing.rows.length > 0) {
+                    return res.json({
+                        message: "Existing booking returned",
+                        booking: existing.rows[0]
+                    });
+                }
+            } catch (lookupError) {
+                console.error("Idempotency lookup error:", lookupError);
             }
         }
 
-        res.status(500).json({
+        return res.status(500).json({
             message: "Could not confirm booking"
         });
 
@@ -268,7 +245,7 @@ router.post("/confirm", requireLogin, async (req, res) => {
 });
 
 
-// View the logged-in user's bookings and holds
+// View the logged-in user's bookings and holds.
 router.get("/my", requireLogin, async (req, res) => {
     try {
         const bookings = await pool.query(
@@ -280,16 +257,7 @@ router.get("/my", requireLogin, async (req, res) => {
                 b.created_at,
                 e.title,
                 e.event_date,
-                e.venue,
-                COALESCE(
-                    ARRAY(
-                        SELECT es.seat_label
-                        FROM event_seats es
-                        WHERE es.booking_id = b.id
-                        ORDER BY es.seat_label
-                    ),
-                    ARRAY[]::varchar[]
-                ) AS seat_labels
+                e.venue
              FROM bookings b
              JOIN events e ON e.id = b.event_id
              WHERE b.user_id = $1
@@ -304,19 +272,10 @@ router.get("/my", requireLogin, async (req, res) => {
                 h.quantity,
                 h.status,
                 h.expires_at,
+                h.created_at,
                 e.title,
                 e.event_date,
-                e.venue,
-                COALESCE(
-                    ARRAY(
-                        SELECT es.seat_label
-                        FROM event_seats es
-                        WHERE es.hold_id = h.id
-                          AND es.status = 'held'
-                        ORDER BY es.seat_label
-                    ),
-                    ARRAY[]::varchar[]
-                ) AS seat_labels
+                e.venue
              FROM holds h
              JOIN events e ON e.id = h.event_id
              WHERE h.user_id = $1
@@ -324,7 +283,7 @@ router.get("/my", requireLogin, async (req, res) => {
             [req.session.userId]
         );
 
-        res.json({
+        return res.json({
             bookings: bookings.rows,
             holds: holds.rows
         });
@@ -332,14 +291,14 @@ router.get("/my", requireLogin, async (req, res) => {
     } catch (error) {
         console.error("My bookings error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             message: "Could not fetch your bookings"
         });
     }
 });
 
 
-// Cancel the logged-in user's confirmed booking
+// Cancel a confirmed booking and release its inventory.
 router.post("/cancel/:id", requireLogin, async (req, res) => {
     const bookingId = Number(req.params.id);
 
@@ -359,7 +318,8 @@ router.post("/cancel/:id", requireLogin, async (req, res) => {
         const bookingInfo = await client.query(
             `SELECT event_id
              FROM bookings
-             WHERE id = $1 AND user_id = $2`,
+             WHERE id = $1
+               AND user_id = $2`,
             [bookingId, req.session.userId]
         );
 
@@ -374,16 +334,20 @@ router.post("/cancel/:id", requireLogin, async (req, res) => {
 
         const eventId = bookingInfo.rows[0].event_id;
 
-        // Lock event first.
+        // Lock event inventory first.
         await client.query(
-            "SELECT id FROM events WHERE id = $1 FOR UPDATE",
+            `SELECT id
+             FROM events
+             WHERE id = $1
+             FOR UPDATE`,
             [eventId]
         );
 
         const bookingResult = await client.query(
             `SELECT *
              FROM bookings
-             WHERE id = $1 AND user_id = $2
+             WHERE id = $1
+               AND user_id = $2
              FOR UPDATE`,
             [bookingId, req.session.userId]
         );
@@ -399,23 +363,6 @@ router.post("/cancel/:id", requireLogin, async (req, res) => {
             });
         }
 
-        // Release the exact seats belonging to this booking.
-        const seatUpdate = await client.query(
-            `UPDATE event_seats
-             SET status = 'available',
-                 booking_id = NULL,
-                 hold_id = NULL,
-                 held_until = NULL
-             WHERE event_id = $1
-               AND booking_id = $2
-               AND status = 'booked'`,
-            [eventId, bookingId]
-        );
-
-        if (seatUpdate.rowCount !== Number(booking.quantity)) {
-            throw new Error("Could not release all booked seats");
-        }
-
         await client.query(
             `UPDATE bookings
              SET status = 'cancelled'
@@ -423,17 +370,22 @@ router.post("/cancel/:id", requireLogin, async (req, res) => {
             [bookingId]
         );
 
-        await client.query(
+        const inventoryUpdate = await client.query(
             `UPDATE events
              SET booked_seats = booked_seats - $1
-             WHERE id = $2`,
+             WHERE id = $2
+               AND booked_seats >= $1`,
             [booking.quantity, eventId]
         );
+
+        if (inventoryUpdate.rowCount !== 1) {
+            throw new Error("Could not release booking inventory");
+        }
 
         await client.query("COMMIT");
         transactionStarted = false;
 
-        res.json({
+        return res.json({
             message: "Booking cancelled and seats released"
         });
 
@@ -444,7 +396,7 @@ router.post("/cancel/:id", requireLogin, async (req, res) => {
 
         console.error("Booking cancellation error:", error);
 
-        res.status(500).json({
+        return res.status(500).json({
             message: "Could not cancel booking"
         });
 
