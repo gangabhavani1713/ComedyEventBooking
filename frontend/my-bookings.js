@@ -161,10 +161,10 @@ async function loadMyBookings() {
             const countdown = setInterval(updateTimer, 1000);
             updateTimer();
 
-            const cancelButton = document.createElement("button");
-            cancelButton.type = "button";
-            cancelButton.textContent = "Cancel Hold";
-            cancelButton.className = "btn";
+const cancelButton = document.createElement("button");
+cancelButton.type = "button";
+cancelButton.textContent = "Cancel Hold";
+cancelButton.className = "btn";
             cancelButton.addEventListener("click", async () => {
                 if (!confirm("Are you sure you want to cancel this hold?")) {
                     return;
