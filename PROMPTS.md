@@ -27,7 +27,6 @@ The initial setup instructions involved WSL and Ubuntu, but WSL installation fai
 
 I switched to a native Windows development environment using VS Code, Git, Node.js and PostgreSQL. I installed the required npm packages directly and continued development without WSL.
 
-**Commit link:** [Add the relevant commit link](https://github.com/gangabhavani1713/ComedyEventBooking/commits/main/)
 
 ---
 
@@ -49,7 +48,6 @@ Testing login and protected endpoints independently did not preserve the session
 
 I used a persistent PowerShell web session with `-WebSession`, corrected the route configuration and verified that authenticated requests could access protected endpoints. I also implemented role checking so only organisers could create events.
 
-**Commit link:** [Add the relevant commit link](https://github.com/gangabhavani1713/ComedyEventBooking/commits/main/)
 
 ---
 
@@ -73,7 +71,6 @@ I used database-level uniqueness constraints on `(user_id, idempotency_key)` and
 
 A simultaneous retry test remains an important regression test.
 
-**Commit link:** [Add the relevant commit link](https://github.com/gangabhavani1713/ComedyEventBooking/commits/main/)
 
 ---
 
@@ -97,7 +94,6 @@ I implemented database transactions that lock the relevant event and seat rows b
 
 Concurrent competing requests still need to be tested explicitly to establish the no-overselling guarantee.
 
-**Commit link:** [Add the relevant commit link](https://github.com/gangabhavani1713/ComedyEventBooking/commits/main/)
 
 ---
 
@@ -131,7 +127,6 @@ I implemented database-backed seat allocation, stored seat labels against holds 
 
 I tested another booking using different seats.
 
-**Commit link:** [Add the relevant commit link](https://github.com/gangabhavani1713/ComedyEventBooking/commits/main/)
 
 ---
 
@@ -163,7 +158,6 @@ The frontend treats a missing seat record as unavailable, so this avoids falsely
 
 The live seat page and inventory counts must be verified after migration.
 
-**Commit link:** [Add the relevant commit link](https://github.com/gangabhavani1713/ComedyEventBooking/commits/main/)
 
 ---
 
